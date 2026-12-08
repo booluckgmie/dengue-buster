@@ -34,15 +34,10 @@ jobs:
           key: dengue-cache-${{ github.run_id }}
           restore-keys: dengue-cache-
       - run: python -m pytest -q
-      # weekly history from the WHO situation updates; a hiccup there must not stop the daily iDengue refresh
-      - run: python -m pipeline.ingest_who
-        continue-on-error: true
-      # --osm-cached: use the committed OSM snapshot in data/reference/osm; the monthly refresh-osm workflow updates it
-      - run: python -m pipeline.run --osm-cached
-      # iDengue shows only today's figures, so a day's snapshot is lost for good if a run ends without saving it. Save the raw
-      # snapshots (and reference caches) even when the model or the build step above fails.
-      - name: Save snapshots (runs even if an earlier step failed)
-        if: always()
+      # iDengue shows only today's figures, so a day's snapshot is lost for good if a run ends without saving it. Fetch it first and
+      # commit it straight away, before the model or the build can fail.
+      - run: python -m pipeline.ingest_idengue
+      - name: Save today's snapshot
         run: |
           git config user.name "dengue-pipeline"
           git config user.email "actions@users.noreply.github.com"
@@ -50,6 +45,11 @@ jobs:
           git diff --cached --quiet || git commit -m "data: snapshot $(date -u +%F)"
           git pull --rebase origin "$GITHUB_REF_NAME"
           git push
+      # weekly history from the WHO situation updates; a hiccup there must not stop the daily iDengue refresh
+      - run: python -m pipeline.ingest_who
+        continue-on-error: true
+      # --osm-cached: use the committed OSM snapshot in data/reference/osm; the monthly refresh-osm workflow updates it
+      - run: python -m pipeline.run --osm-cached
       - run: python -m pipeline.build_web
       - name: Commit feed and dashboard data
         run: |
