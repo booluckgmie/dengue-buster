@@ -15,6 +15,7 @@ from .http import get
 
 VARS = {"PRECTOTCORR": "rain", "T2M": "temp", "T2M_MAX": "tmax", "T2M_MIN": "tmin", "RH2M": "rh", "WS2M": "wind"}
 START = date(1992, 1, 1)
+REFETCH_FROM: date | None = None     # set by `pipeline.run --refetch-from`: re-download NASA POWER from this date even if the cache looks current
 WDIR = CACHE / "weather"
 WDIR.mkdir(parents=True, exist_ok=True)
 
@@ -33,7 +34,9 @@ def _one(row) -> pd.DataFrame:
     old = pd.read_parquet(p) if p.exists() else None
     start = START if old is None else (old.index.max() - timedelta(days=10)).date()   # re-pull the tail: POWER revises it
     end = date.today()
-    if old is not None and (end - old.index.max().date()).days <= 4:
+    if old is not None and REFETCH_FROM is not None:
+        start = min(start, REFETCH_FROM)
+    elif old is not None and (end - old.index.max().date()).days <= 4:
         return old
     new = _power(row.lat, row.lon, start, end)
     df = new if old is None else pd.concat([old[old.index < new.index.min()], new])

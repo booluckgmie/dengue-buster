@@ -326,6 +326,9 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--skip-live", action="store_true", help="do not scrape iDengue; reuse the last snapshot in data/feed")
     ap.add_argument("--skip-osm", action="store_true")
+    ap.add_argument("--refetch-from", help="YYYY-MM-DD: re-download weather from this date (NASA POWER revises recent days); iDengue cannot be re-read for past days")
     ap.add_argument("--osm-cached", action="store_true", help="use only OSM states already in data/cache (no Overpass calls)")
     a = ap.parse_args()
+    if a.refetch_from:
+        ingest_weather.REFETCH_FROM = datetime.strptime(a.refetch_from, "%Y-%m-%d").date()
     main(a.skip_live, a.skip_osm, a.osm_cached)
