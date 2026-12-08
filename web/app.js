@@ -552,9 +552,17 @@
     const Hh = D.history, B = M.backtest_week, pm = new Map(B.week.map((w, i) => [w, B.pred[i]])), tt = Hh.week.map((w) => new Date(w));
     const act = tt.map((d, i) => [d, Hh.cases[i]]), pr = tt.map((d, i) => [d, pm.has(Hh.week[i]) ? pm.get(Hh.week[i]) : null]);
     const who = Hh.who ? Hh.who.end.map((e, i) => [new Date(e + "T00:00:00"), Hh.who.cases[i], e, Hh.who.kind ? Hh.who.kind[i] : "text"]) : [];
-    const idm = new Map();      // iDengue: whole Sunday-to-Saturday weeks only, so a week that is still filling does not look like a drop
-    F.date.forEach((ds, i) => { const d = new Date(ds + "T00:00:00"), e = d3.timeFormat("%Y-%m-%d")(d3.timeDay.offset(d, 6 - d.getDay())), o = idm.get(e) || { n: 0, c: 0 }; o.n++; o.c += F.daily[i]; idm.set(e, o); });
-    const idw = [...idm].filter(([, o]) => o.n === 7).map(([e, o]) => [new Date(e + "T00:00:00"), o.c, e]);
+    // iDengue weeks (Sunday to Saturday): the change in the year-to-date total between two Saturdays, which survives a missed day;
+    // the first week falls back to the sum of its seven daily reports. A week still filling is not drawn, so it never looks like a drop.
+    const cumOn = new Map(F.date.map((ds, i) => [ds, F.cum[i]])), dailyOn = new Map(F.date.map((ds, i) => [ds, F.daily[i]])), ymd = d3.timeFormat("%Y-%m-%d");
+    const idw = [];
+    F.date.forEach((ds) => {
+      const d = new Date(ds + "T00:00:00");
+      if (d.getDay() !== 6) return;
+      const prev = ymd(d3.timeDay.offset(d, -7)), days = d3.range(7).map((n) => ymd(d3.timeDay.offset(d, -n)));
+      if (cumOn.has(prev)) idw.push([d, cumOn.get(ds) - cumOn.get(prev), ds]);
+      else if (days.every((x) => dailyOn.has(x))) idw.push([d, d3.sum(days, (x) => dailyOn.get(x)), ds]);
+    });
     const k = Math.min(7, F.daily.length), nowV = (d3.sum(F.daily.slice(-k)) / k) * 7, nowD = new Date(F.date[F.date.length - 1] + "T00:00:00");
     const end = new Date(nowD.getFullYear(), 11, 31), yrs = d3.range(2012, nowD.getFullYear() + 1, 2).map((yy) => new Date(yy, 0, 1));
     const ymax = Math.max(d3.max(Hh.cases), d3.max(who, (p) => p[1]) || 0, d3.max(idw, (p) => p[1]) || 0, nowV) * 1.08, r2 = nw.find((r) => r.horizon === 2 && r.spec === B.spec), HH = 320;

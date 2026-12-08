@@ -1,0 +1,55 @@
+name: Data freshness watchdog
+
+# The daily pipeline can fail quietly (a source changes its page, GitHub skips a schedule). This checks the data the site is serving
+# and, if it is more than 30 hours old, fails and opens (or updates) one GitHub issue so someone is told. It closes the issue
+# again when the data is fresh.
+on:
+  schedule:
+    - cron: "41 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check how old the published data is
+        id: age
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, datetime as dt
+          m = json.load(open("web/data/bundle.json"))["meta"]
+          gen = dt.datetime.strptime(m["generated"], "%Y-%m-%d %H:%M UTC").replace(tzinfo=dt.timezone.utc)
+          hours = (dt.datetime.now(dt.timezone.utc) - gen).total_seconds() / 3600
+          print(f"hours={hours:.1f}")
+          print(f"stale={'true' if hours > 30 else 'false'}")
+          print(f"snapshot={m['snapshot']}")
+          print(f"generated={m['generated']}")
+          PY
+      - name: Open or update the issue when the data is stale
+        if: steps.age.outputs.stale == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          body="The dashboard data was last built at ${{ steps.age.outputs.generated }} (iDengue snapshot ${{ steps.age.outputs.snapshot }}), ${{ steps.age.outputs.hours }} hours ago. The daily pipeline is probably failing or not being scheduled. Look at the latest runs of 'Daily dengue pipeline': ${{ github.server_url }}/${{ github.repository }}/actions/workflows/pipeline.yml"
+          n=$(gh issue list --state open --label data-stale --json number --jq '.[0].number // empty')
+          if [ -z "$n" ]; then
+            gh label create data-stale --color d03b3b --description "Published dashboard data is out of date" 2>/dev/null || true
+            gh issue create --title "Dashboard data is out of date" --label data-stale --body "$body"
+          else
+            gh issue comment "$n" --body "$body"
+          fi
+          echo "Published data is ${{ steps.age.outputs.hours }} hours old" >&2
+          exit 1
+      - name: Close the issue when the data is fresh again
+        if: steps.age.outputs.stale == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in $(gh issue list --state open --label data-stale --json number --jq '.[].number'); do
+            gh issue close "$n" --comment "Data is fresh again (built ${{ steps.age.outputs.generated }})."
+          done

@@ -30,6 +30,28 @@ def suitability(temp, rain14, rh):
     return 100 * np.clip(briere, 0, 1) * (0.35 + 0.65 * rain) * hum
 
 
+def _non_finite(o, path=""):
+    """Paths of NaN / infinite numbers anywhere in a nested structure."""
+    if isinstance(o, float):
+        return [path] if o != o or o in (float("inf"), float("-inf")) else []
+    if isinstance(o, dict):
+        return [p for k, v in o.items() for p in _non_finite(v, f"{path}/{k}")]
+    if isinstance(o, (list, tuple)):
+        return [p for i, v in enumerate(o) for p in _non_finite(v, f"{path}[{i}]")]
+    return []
+
+
+def _clean(o):
+    """The same structure with NaN / infinite numbers replaced by None (JSON null)."""
+    if isinstance(o, float):
+        return None if o != o or o in (float("inf"), float("-inf")) else o
+    if isinstance(o, dict):
+        return {k: _clean(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_clean(v) for v in o]
+    return o
+
+
 def main(skip_live=False, skip_osm=False, osm_cached=False):
     t0 = time.time()
     log = lambda m: print(f"[{time.time() - t0:5.0f}s] {m}", flush=True)
@@ -289,6 +311,10 @@ def main(skip_live=False, skip_osm=False, osm_cached=False):
                     "region_month": {r: {"start": str(g.month.min().date())[:7], "inc": [_r(v, 1) for v in g.inc]} for r, g in pm.groupby("region")}},
         "feed": {"date": list(natf.date), "daily": [int(v) for v in natf.daily_cases], "cum": [int(v) for v in natf.cumulative_cases]},
     }
+    bad = _non_finite(bundle)
+    if bad:      # one missing optional field must not stop the whole daily update: write null and say so loudly
+        log(f"WARNING: {len(bad)} non-finite value(s) written as null: {bad[:5]}")
+        bundle = _clean(bundle)
     js = json.dumps(bundle, separators=(",", ":"), allow_nan=False)
     (WEB_DATA / "bundle.json").write_text(js)
     (WEB_DATA / "bundle.js").write_text("window.DENGUE=" + js + ";")

@@ -124,3 +124,20 @@ def test_weekly_backfill_prefers_exact_numbers_over_chart_readings(tmp_path, mon
     monkeypatch.setattr(W, "CHART", chart); monkeypatch.setattr(W, "WEEKLY", text); monkeypatch.setattr(W, "MANUAL", manual)
     w = W.load()
     assert list(w.cases) == [1205, 1111] and list(w.kind) == ["text", "manual"]
+
+
+def test_hotspot_week_label_in_both_wordings():
+    """iDengue changed 'Minggu: 49 / 2026' to 'ME: 49 /2026'; a missing week once turned into NaN and stopped the daily build."""
+    from pipeline import ingest_idengue as idg
+    row = ("<table><tr><td>1</td><td>JOHOR</td><td>TAMAN A</td><td>12</td><td>01-11-2026</td><td>35</td></tr></table>")
+    for label in ("Minggu: 49 / 2026", "ME: 49 /2026"):
+        df = idg.parse_hotspots(f"<p>Senarai lokaliti hotspot {label}</p>{row}")
+        assert list(df.report_week) == ["2026-W49"], label
+
+
+def test_bundle_cleaner_turns_nan_into_null():
+    import json
+    from pipeline import run as R
+    b = {"meta": {"hot_week": float("nan"), "ok": 1.5}, "xs": [1.0, float("inf"), 3]}
+    assert R._non_finite(b) == ["/meta/hot_week", "/xs[1]"]
+    assert json.dumps(R._clean(b), allow_nan=False) == '{"meta": {"hot_week": null, "ok": 1.5}, "xs": [1.0, null, 3]}'

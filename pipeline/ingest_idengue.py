@@ -54,7 +54,8 @@ def parse_index(h: str) -> pd.DataFrame:
 
 
 def parse_hotspots(h: str) -> pd.DataFrame:
-    wk = re.search(r"minggu:\s*(\d+)\s*/\s*(\d{4})", _text(h))
+    # the label has been "Minggu: 49 / 2026" and, from December 2026, "ME: 49 /2026"; accept either so a wording change cannot blank the week
+    wk = re.search(r"(?:minggu|\bME)\s*:\s*(\d+)\s*/\s*(\d{4})", _text(h), re.I)
     rows = re.findall(r"<td[^>]*>\s*\d+\s*</td>\s*<td[^>]*>([^<]+)</td>\s*<td[^>]*>([^<]+)</td>\s*<td[^>]*>\s*(\d+)\s*</td>"
                       r"\s*<td[^>]*>\s*(\d{2}-\d{2}-\d{4})\s*</td>\s*<td[^>]*>\s*(\d+)\s*</td>", h)
     df = pd.DataFrame(rows, columns=["state", "locality", "cum_cases", "start_date", "duration_days"])
