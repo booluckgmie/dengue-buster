@@ -141,3 +141,24 @@ def test_bundle_cleaner_turns_nan_into_null():
     b = {"meta": {"hot_week": float("nan"), "ok": 1.5}, "xs": [1.0, float("inf"), 3]}
     assert R._non_finite(b) == ["/meta/hot_week", "/xs[1]"]
     assert json.dumps(R._clean(b), allow_nan=False) == '{"meta": {"hot_week": null, "ok": 1.5}, "xs": [1.0, null, 3]}'
+
+
+def test_gap_days_are_filled_from_cumulative_counters(tmp_path):
+    import pandas as pd
+    from pipeline import ingest_idengue as idg
+    def row(d, r, daily, cum, est=0):
+        return {"date": d, "region": r, "daily_cases": daily, "cumulative_cases": cum, "cumulative_from": "2023-12-31", "deaths_ytd": None, "estimated": est}
+    rows = []
+    for d, (j, k, dj, dk) in {"2026-12-02": (1000, 500, 10, 5), "2026-12-07": (1109, 520, 14, 3)}.items():
+        rows += [row(d, "Johor", dj, j), row(d, "Kedah", dk, k), row(d, "Malaysia", dj + dk, j + k)]
+    path = tmp_path / "f.csv"
+    pd.DataFrame(rows).to_csv(path, index=False)
+    assert idg.fill_gaps(path) == 4
+    f = pd.read_csv(path)
+    gap = f[(f.estimated == 1)]
+    # Johor: 1109 - 14 - 1000 = 95 over 4 days; Kedah: 520 - 3 - 500 = 17
+    assert gap[gap.region == "Johor"].daily_cases.sum() == 95 and gap[gap.region == "Kedah"].daily_cases.sum() == 17
+    assert gap[gap.region == "Malaysia"].daily_cases.sum() == 112
+    last = f[(f.date == "2026-12-06") & (f.region == "Johor")].cumulative_cases.iloc[0]
+    assert last + 14 == 1109                                     # the counters line up with the next real day
+    assert idg.fill_gaps(path) == 0                              # running it again adds nothing

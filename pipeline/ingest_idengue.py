@@ -156,11 +156,55 @@ def _append(path, df, keys, grow=()):
     return df
 
 
+def fill_gaps(path=None, max_gap_days: int = 14) -> int:
+    """Fill days with no saved snapshot between two real ones, flagged estimated=1.
+
+    iDengue shows only today's figures, so a day that was never saved cannot be fetched again. But its year-to-date counter is
+    cumulative: for each state, the cases over a gap are exactly cum(after) - daily(after) - cum(before). Only how those cases split
+    across the missing days is a guess (an even split, remainder to the earliest days). Totals therefore stay exact, daily bars
+    for those days are marked as estimates, and Malaysia is the sum of its states. Returns the number of days filled."""
+    path = path or FEED / "idengue_state_daily.csv"
+    f = pd.read_csv(path)
+    if "estimated" not in f.columns:
+        f["estimated"] = 0
+    f["estimated"] = f.estimated.fillna(0).astype(int)
+    real = sorted(f[f.estimated == 0].date.unique())
+    add, filled = [], 0
+    for a, b in zip(real, real[1:]):
+        gap = pd.date_range(pd.Timestamp(a) + pd.Timedelta(days=1), pd.Timestamp(b) - pd.Timedelta(days=1)).strftime("%Y-%m-%d").tolist()
+        if not gap or len(gap) > max_gap_days or any(((f.date == d)).any() for d in gap):
+            continue
+        A, B = f[f.date == a].set_index("region"), f[f.date == b].set_index("region")
+        n = len(gap)
+        states = [r for r in B.index if r != "Malaysia" and r in A.index]
+        total = {r: int(B.cumulative_cases[r] - B.daily_cases[r] - A.cumulative_cases[r]) for r in states}
+        if any(v < 0 for v in total.values()):
+            continue                                           # the counters do not add up; do not guess
+        run = {r: int(A.cumulative_cases[r]) for r in states}
+        for i, d in enumerate(gap):
+            day = {r: total[r] // n + (1 if i < total[r] % n else 0) for r in states}
+            for r in states:
+                run[r] += day[r]
+                add.append({"date": d, "region": r, "daily_cases": day[r], "cumulative_cases": run[r], "cumulative_from": A.cumulative_from[r],
+                            "deaths_ytd": None, "estimated": 1})
+            add.append({"date": d, "region": "Malaysia", "daily_cases": sum(day.values()), "cumulative_cases": sum(run.values()),
+                        "cumulative_from": A.cumulative_from["Malaysia"], "deaths_ytd": None, "estimated": 1})
+            filled += 1
+    if add:
+        f = pd.concat([f, pd.DataFrame(add)], ignore_index=True).sort_values(["date", "region"])
+    f.to_csv(path, index=False)
+    return filled
+
+
 def run(do_geocode: bool = True) -> dict:
     base = URLS["idengue"]
     state = parse_index(get(base).text)
     snap = state.date.iloc[0]
+    state = state.assign(estimated=0)
     _append(FEED / "idengue_state_daily.csv", state, ["date", "region"], grow=("daily_cases", "cumulative_cases"))
+    n_filled = fill_gaps()
+    if n_filled:
+        print(f"  filled {n_filled} day(s) with no saved snapshot from the year-to-date counters (flagged estimated)")
 
     hot = parse_hotspots(get(base + "hotspotutama.php").text)
     hot.insert(0, "snapshot_date", snap)

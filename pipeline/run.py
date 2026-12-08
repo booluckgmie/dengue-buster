@@ -309,7 +309,8 @@ def main(skip_live=False, skip_osm=False, osm_cached=False):
                     "year_avg": {str(y): [t, round(t / 52.0)] for y, t in ingest_static.opendengue_annual().items()},
                     "who": {"end": [str(w.date()) for w in who_weeks.week_end], "cases": [int(v) for v in who_weeks.cases], "kind": list(who_weeks.kind)},
                     "region_month": {r: {"start": str(g.month.min().date())[:7], "inc": [_r(v, 1) for v in g.inc]} for r, g in pm.groupby("region")}},
-        "feed": {"date": list(natf.date), "daily": [int(v) for v in natf.daily_cases], "cum": [int(v) for v in natf.cumulative_cases]},
+        "feed": {"date": list(natf.date), "daily": [int(v) for v in natf.daily_cases], "cum": [int(v) for v in natf.cumulative_cases],
+                 "est": [int(v) for v in (natf.estimated.fillna(0) if "estimated" in natf else [0] * len(natf))]},
     }
     bad = _non_finite(bundle)
     if bad:      # one missing optional field must not stop the whole daily update: write null and say so loudly

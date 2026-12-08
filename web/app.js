@@ -538,13 +538,17 @@
       s.append("rect").attr("x", x(w0)).attr("y", m.t).attr("width", x(xe) - x(w0)).attr("height", Hc - m.t - m.b).attr("fill", "var(--s2)").attr("opacity", 0.09);
       s.append("line").attr("x1", x(w0)).attr("x2", x(xe)).attr("y1", y(exp)).attr("y2", y(exp)).attr("stroke", "var(--s2)").attr("stroke-width", 2).attr("stroke-dasharray", "6 5");
       s.append("text").attr("x", x(xe) - 6).attr("y", y(exp) - 8).attr("text-anchor", "end").attr("fill", "var(--s2)").text(t("tr.now.exp", fmt(Math.round(exp))));
+      const E = F.est || F.date.map(() => 0);
       dts.forEach((d, i) => {
-        s.append("rect").attr("x", x(d) - bw / 2).attr("y", y(F.daily[i])).attr("width", bw).attr("height", y(0) - y(F.daily[i])).attr("rx", 3).attr("fill", "var(--s1)")
-          .on("mousemove", (ev) => showTip(`<b>${dfmt(F.date[i])}</b><br>${t("tr.now.new", fmt(F.daily[i]))}<br>${t("tr.now.cum", fmt(F.cum[i]))}`, ev)).on("mouseleave", hideTip);
-        s.append("text").attr("x", x(d)).attr("y", y(F.daily[i]) - 6).attr("text-anchor", "middle").attr("font-weight", 600).text(fmt(F.daily[i]));
+        const est = E[i] === 1;
+        s.append("rect").attr("x", x(d) - bw / 2).attr("y", y(F.daily[i])).attr("width", bw).attr("height", y(0) - y(F.daily[i])).attr("rx", 3).attr("fill", "var(--s1)").attr("fill-opacity", est ? 0.35 : 1)
+          .attr("stroke", est ? "var(--s1)" : "none").attr("stroke-width", 1.5).attr("stroke-dasharray", est ? "3 2" : null)
+          .on("mousemove", (ev) => showTip(`<b>${dfmt(F.date[i])}</b><br>${t("tr.now.new", (est ? "~" : "") + fmt(F.daily[i]))}<br>${t("tr.now.cum", fmt(F.cum[i]))}` + (est ? `<br><i>${t("tr.now.esttip")}</i>` : ""), ev)).on("mouseleave", hideTip);
+        s.append("text").attr("x", x(d)).attr("y", y(F.daily[i]) - 6).attr("text-anchor", "middle").attr("font-weight", 600).text((est ? "~" : "") + fmt(F.daily[i]));
       });
-      $("#tr-lg").innerHTML = `<span><i style="background:var(--s1)"></i>${t("tr.now.l1")}</span><span><i style="background:var(--s2)"></i>${t("tr.now.l2", dshort(wk[0]), dshort(wk[1]))}</span>`;
-      $("#tr-note").textContent = t("tr.now.note", dfmt(F.date[0]), F.date.length);
+      const nEst = E.reduce((a, v) => a + v, 0);
+      $("#tr-lg").innerHTML = `<span><i style="background:var(--s1)"></i>${t("tr.now.l1")}</span>` + (nEst ? `<span><i style="background:var(--s1);opacity:.35"></i>${t("tr.now.l3")}</span>` : "") + `<span><i style="background:var(--s2)"></i>${t("tr.now.l2", dshort(wk[0]), dshort(wk[1]))}</span>`;
+      $("#tr-note").textContent = t("tr.now.note", dfmt(F.date[0]), F.date.length - nEst) + (nEst ? " " + t("tr.now.estnote", nEst) : "");
       return;
     }
     // since 2011: OpenDengue weekly cases and the forecast made two weeks earlier (to 2022); then weeks from WHO reports and charts
